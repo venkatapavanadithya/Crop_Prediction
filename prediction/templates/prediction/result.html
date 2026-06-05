@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Prediction Result</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+      :root{ --panel-bg: #fff; --muted: #6c757d; --accent: #0d6efd; }
+      html,body { height:100%; }
+      body { background: linear-gradient(180deg,#f6f8fb 0%, #eef3f9 100%); margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+      .result-page { min-height:100vh; display:flex; align-items:flex-start; justify-content:center; padding:2rem; box-sizing:border-box; }
+      .result-panel { width:100%; max-width:1400px; margin:0 auto; }
+      .result-inner { display:flex; gap:1.25rem; align-items:flex-start; }
+      .stat-row { display:flex; gap:1rem; align-items:stretch; }
+      .stat-card { background: #ffffff; padding: .75rem; border-radius:10px; box-shadow:0 6px 18px rgba(23,43,77,0.04); min-width:0; flex:1; }
+      .income-value { font-size: clamp(1.25rem, 3.6vw, 2.4rem); font-weight:900; color:#198754; line-height:1; }
+      .left-col, .right-col { display:flex; flex-direction:column; gap:1rem; }
+      .left-col { flex:1.05; }
+      .right-col { flex:0.95; }
+      .yield-value { font-size: clamp(2.2rem, 6vw, 3.6rem); font-weight:800; color:var(--accent); line-height:1; }
+      .recommend-box { background:var(--panel-bg); border-radius:12px; padding:1.25rem; box-shadow:0 10px 30px rgba(13,110,253,0.06); display:flex; flex-direction:column; justify-content:space-between; }
+      .nutrient-row { display:grid; grid-template-columns: repeat(3, 1fr); gap: .9rem; }
+      .nutrient-card { padding: .9rem; border-radius:10px; background:#fbfdff; display:flex; flex-direction:column; justify-content:space-between; min-height:120px; }
+      .progress { height: 12px; border-radius: 8px; overflow:hidden; }
+      .nutrient-label { font-weight:700; }
+      .inputs-list li { margin-bottom: .35rem; }
+      .small-muted { color: var(--muted); font-size: .95rem; }
+      .action-row { display:flex; gap:.5rem; justify-content:flex-end; flex-wrap:wrap; }
+      .suitable-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap:.8rem; }
+      @media (max-width: 991px) { .result-inner { flex-direction:column; } .nutrient-row { grid-template-columns: repeat(1,1fr); } .left-col, .right-col { width:100%; } }
+    </style>
+  </head>
+  <body>
+    <div class="result-page">
+      <div class="result-panel">
+        <div class="mb-3">
+          <h2 class="mb-1">Prediction Result</h2>
+          <p class="small-muted">A concise summary of the predicted yield and suggested actions. Use the full-width layout for better readability.</p>
+        </div>
+
+        <div class="result-inner">
+          <div class="left-col">
+            <div class="recommend-box">
+              <div class="stat-row">
+                <div class="stat-card">
+                  <div class="small-muted">Predicted Yield</div>
+                  <div class="yield-value">{{ prediction|default:'0.0'|floatformat:1 }} <small class="text-muted" style="font-size:0.45em">tons</small></div>
+                  <div class="small-muted mt-2">This prediction is an estimate based on the trained model. Use manual tons to override.</div>
+                </div>
+
+                {% if income_inr %}
+                <div class="stat-card text-end">
+                  <div class="small-muted">Estimated income</div>
+                  <div class="income-value">₹ {{ income_formatted }}</div>
+                  {% if price_per_tonne %}<div class="small-muted mt-1">@ ₹{{ price_per_tonne|floatformat:0 }} / tonne</div>{% endif %}
+                </div>
+                {% endif %}
+              </div>
+
+              <div class="mt-3 d-flex justify-content-between align-items-center">
+                <div>
+                  {% if r2 %}<div class="small-muted"><strong>Model R²:</strong> {{ r2 }}</div>{% endif %}
+                </div>
+                <div class="action-row">
+                  {% if used_manual_tons %}<div class="badge bg-warning text-dark">Manual tons used</div>{% endif %}
+                  <a href="{{ edit_link }}" class="btn btn-outline-primary">Edit inputs</a>
+                  <a href="/index/" class="btn btn-secondary">New prediction</a>
+                  <button id="viewChartsBtn" class="btn btn-primary">View charts</button>
+                  <a href="#" onclick="window.print();return false;" class="btn btn-light">Print</a>
+                </div>
+              </div>
+            </div>
+
+            {% if suitable_crops %}
+              <div class="recommend-box">
+                <h5 class="mb-2">Suggested crops</h5>
+                <div class="small-muted mb-2">Only strong matches (>=75%) are shown.</div>
+                <div class="suitable-grid">
+                  {% for c in suitable_crops %}
+                    <div class="p-3 border rounded bg-white">
+                      <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div><strong>{{ c.crop }}</strong></div>
+                        <div class="badge bg-primary">{{ c.score_pct }}%</div>
+                      </div>
+                      <div class="small-muted">{{ c.reasons|join:", " }}</div>
+                    </div>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+          </div>
+
+          <div class="right-col">
+            <div class="recommend-box">
+              <h5>Inputs</h5>
+              <ul class="list-unstyled inputs-list small-muted">
+                <li><strong>Crop:</strong> {{ inputs.crop_type }}</li>
+                <li><strong>No. of crops:</strong> {{ inputs.no_of_crops }}</li>
+                <li><strong>District:</strong> {{ inputs.district }}</li>
+                <li><strong>Soil type:</strong> {{ inputs.soil_type }}</li>
+                <li><strong>Rainfall (mm):</strong> {{ inputs.rainfall_mm|floatformat:1 }}</li>
+                {% if inputs.no_of_tons %}<li><strong>Manual tons:</strong> {{ inputs.no_of_tons|floatformat:1 }}</li>{% endif %}
+              </ul>
+
+              {% if nutrient_percentages %}
+                <hr />
+                <h6>Nutrient suggestions</h6>
+                <div class="mb-2 small-muted">Values show remaining needed mid-value and a per-crop application amount.</div>
+                <div class="nutrient-row mt-2">
+                  <div class="nutrient-card">
+                    <div class="d-flex justify-content-between mb-2"><div class="nutrient-label">N</div><div class="text-muted small">{{ nutrient_percentages.N.present_pct }}%</div></div>
+                    <div class="progress mb-2"><div class="progress-bar bg-success" role="progressbar" style="width: {{ nutrient_percentages.N.present_pct }}%"></div><div class="progress-bar bg-light" role="progressbar" style="width: {{ nutrient_percentages.N.apply_pct }}%"></div></div>
+                    <div class="small-muted">Recommended: {{ nutrient_percentages.N.min }}-{{ nutrient_percentages.N.max }} kg/ha</div>
+                    <div class="mt-2"><strong>Apply (kg per crop):</strong> {{ nutrient_percentages.N.apply_kg_per_crop }}</div>
+                  </div>
+
+                  <div class="nutrient-card">
+                    <div class="d-flex justify-content-between mb-2"><div class="nutrient-label">P2O5</div><div class="text-muted small">{{ nutrient_percentages.P2O5.present_pct }}%</div></div>
+                    <div class="progress mb-2"><div class="progress-bar bg-success" role="progressbar" style="width: {{ nutrient_percentages.P2O5.present_pct }}%"></div><div class="progress-bar bg-light" role="progressbar" style="width: {{ nutrient_percentages.P2O5.apply_pct }}%"></div></div>
+                    <div class="small-muted">Recommended: {{ nutrient_percentages.P2O5.min }}-{{ nutrient_percentages.P2O5.max }} kg/ha</div>
+                    <div class="mt-2"><strong>Apply (kg per crop):</strong> {{ nutrient_percentages.P2O5.apply_kg_per_crop }}</div>
+                  </div>
+
+                  <div class="nutrient-card">
+                    <div class="d-flex justify-content-between mb-2"><div class="nutrient-label">K2O</div><div class="text-muted small">{{ nutrient_percentages.K2O.present_pct }}%</div></div>
+                    <div class="progress mb-2"><div class="progress-bar bg-success" role="progressbar" style="width: {{ nutrient_percentages.K2O.present_pct }}%"></div><div class="progress-bar bg-light" role="progressbar" style="width: {{ nutrient_percentages.K2O.apply_pct }}%"></div></div>
+                    <div class="small-muted">Recommended: {{ nutrient_percentages.K2O.min }}-{{ nutrient_percentages.K2O.max }} kg/ha</div>
+                    <div class="mt-2"><strong>Apply (kg per crop):</strong> {{ nutrient_percentages.K2O.apply_kg_per_crop }}</div>
+                  </div>
+                </div>
+              {% endif %}
+            </div>
+
+            {% if recommendation %}
+              <div class="recommend-box">
+                <h6>Recommended nutrients (kg/ha)</h6>
+                <div class="small-muted">N: {{ recommendation.N }} &nbsp;|&nbsp; P2O5: {{ recommendation.P2O5 }} &nbsp;|&nbsp; K2O: {{ recommendation.K2O }}</div>
+                {% if recommendation.notes %}<div class="small-muted mt-2">{{ recommendation.notes }}</div>{% endif %}
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    {% if nutrient_percentages %}{{ nutrient_percentages|json_script:"nutrients_json" }}{% endif %}
+    {% if suitable_crops %}{{ suitable_crops|json_script:"suitable_json" }}{% endif %}
+    <script>
+      (function(){
+        const btn = document.getElementById('viewChartsBtn');
+        if (!btn) return;
+        btn.addEventListener('click', function(){
+          const params = new URLSearchParams();
+          {% if prediction %}params.set('prediction', '{{ prediction }}');{% endif %}
+          {% if price_per_tonne %}params.set('price_per_tonne', '{{ price_per_tonne }}');{% endif %}
+          {% if inputs.no_of_crops %}params.set('no_of_crops', '{{ inputs.no_of_crops }}');{% endif %}
+          {% if inputs.crop_type %}params.set('crop_type', '{{ inputs.crop_type }}');{% endif %}
+          // include nutrient_percentages and suitable_crops as JSON strings (URL-encoded)
+          try{
+            const nutrEl = document.getElementById('nutrients_json');
+            if (nutrEl) params.set('nutrient_percentages', encodeURIComponent(nutrEl.textContent));
+          }catch(e){}
+          try{
+            const suitEl = document.getElementById('suitable_json');
+            if (suitEl) params.set('suitable_crops', encodeURIComponent(suitEl.textContent));
+          }catch(e){}
+          const url = '/charts/?' + params.toString();
+          window.location.href = url;
+        });
+      })();
+    </script>
+  </body>
+</html>

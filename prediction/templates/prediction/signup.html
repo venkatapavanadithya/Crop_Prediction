@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign Up</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    html,body{height:100%;margin:0}
+    .card{border-radius:10px}
+    .video-bg{position:fixed;inset:0;z-index:0;overflow:hidden}
+    .video-bg video{width:100%;height:100%;object-fit:cover}
+    .overlay{position:relative;z-index:2;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:2rem}
+    .form-card{max-width:540px;width:100%;background:rgba(255,255,255,0.9);padding:1.75rem;border-radius:10px}
+  </style>
+</head>
+<body>
+  {% if local_video_url %}
+    <div class="video-bg">
+      <video autoplay muted loop playsinline>
+        <source src="{{ local_video_url }}" type="video/mp4">
+      </video>
+    </div>
+  {% endif %}
+
+  <div class="overlay">
+    <div class="form-card shadow-sm">
+      <h4 class="mb-3 text-center">Create an account</h4>
+      <form method="post">
+        {% csrf_token %}
+        <div class="mb-3">
+          <label class="form-label">Username</label>
+          {{ form.username }}
+          {% if form.username.errors %}
+            <div class="text-danger small">{{ form.username.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="mb-3 position-relative">
+          <label class="form-label">Password</label>
+          {{ form.password1 }}
+          <button type="button" class="btn btn-sm btn-outline-secondary position-absolute top-50 end-0 translate-middle-y me-2 toggle-pass">Show</button>
+          {% if form.password1.errors %}
+            <div class="text-danger small">{{ form.password1.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="mb-3 position-relative">
+          <label class="form-label">Confirm password</label>
+          {{ form.password2 }}
+          <button type="button" class="btn btn-sm btn-outline-secondary position-absolute top-50 end-0 translate-middle-y me-2 toggle-pass">Show</button>
+          {% if form.password2.errors %}
+            <div class="text-danger small">{{ form.password2.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="row">
+          <div class="col-12 col-md-6 mb-2">
+            <a href="/" class="btn btn-outline-secondary w-100">Back</a>
+          </div>
+          <div class="col-12 col-md-6 mb-2">
+            <button type="submit" class="btn btn-primary btn-lg rounded-pill w-100">Create Account</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    // password toggle for inputs with class 'password-input'
+    document.querySelectorAll('.toggle-pass').forEach(function(btn){
+      btn.addEventListener('click', function(e){
+        var container = e.target.closest('.mb-3');
+        if(!container) return;
+        var input = container.querySelector('.password-input');
+        if(!input) return;
+        if(input.type === 'password'){
+          input.type = 'text';
+          e.target.textContent = 'Hide';
+        } else {
+          input.type = 'password';
+          e.target.textContent = 'Show';
+        }
+      });
+    });
+  </script>
+</body>
+</html>

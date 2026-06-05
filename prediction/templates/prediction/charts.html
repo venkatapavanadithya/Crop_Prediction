@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Charts</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  </head>
+  <body>
+    <div class="container py-4">
+      <h3>Data Charts</h3>
+      {% if has_data %}
+        <p class="text-muted">Charts generated from combined_data.csv (interactive).</p>
+        <div class="row gy-4">
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title">Yield Over Samples (Line)</h5>
+                <div id="lineChart" style="height:320px; width:100%;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title">Average Yield by Soil Type (Bar)</h5>
+                <div id="barChart" style="height:320px; width:100%;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-12">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title">Nutrient vs Yield (Scatter)</h5>
+                <div id="scatterChart" style="height:420px; width:100%;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row gy-4 mt-3">
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title">Soil / Crop Share (Pie)</h5>
+                <div id="pieChart" style="height:320px; width:100%;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title">Income by Soil (Bar)</h5>
+                <div id="incomeChart" style="height:320px; width:100%;"></div>
+                <div class="small text-muted mt-2">Requires `price_per_tonne` URL param to compute INR.</div>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title">Top Suitable Crops</h5>
+                <div id="topCropsChart" style="height:320px; width:100%;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-body">
+                <h5 class="card-title">Nutrients per Crop (kg)</h5>
+                <div id="nutrientPerCropChart" style="height:320px; width:100%;"></div>
+                <div class="small text-muted mt-2">Uses `nutrient_percentages` and `no_of_crops` URL params.</div>
+              </div>
+            </div>
+          </div>
+          <!-- Removed boxplot, radar and predGauge per user request -->
+        </div>
+        <div class="d-flex gap-2 mt-3">
+          <a href="/index/" class="btn btn-secondary">Back</a>
+          <button id="editInputsBtn" class="btn btn-outline-primary">Edit inputs</button>
+        </div>
+      {% else %}
+        <div class="alert alert-info">No chart data available (combined_data.csv missing or empty).</div>
+        <div class="d-flex gap-2 mt-3">
+          <a href="/index/" class="btn btn-secondary">Back</a>
+          <button id="editInputsBtn" class="btn btn-outline-primary">Edit inputs</button>
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Plotly: use for clearer interactive plots -->
+    <script src="https://cdn.plot.ly/plotly-2.24.1.min.js"></script>
+    <script>
+      // small helper
+      function fmt(n){ if (n===null||n===undefined) return '-'; return Number(n).toLocaleString(); }
+
+      // prediction summary insertion (if params present)
+      (function(){
+        const urlParams = new URLSearchParams(window.location.search);
+        const hasPrediction = urlParams.has('prediction') || urlParams.has('nutrient_percentages');
+        if (!hasPrediction) return;
+        const container = document.querySelector('.container');
+        const predCard = document.createElement('div');
+        predCard.className = 'card mb-4';
+        predCard.innerHTML = `
+          <div class="card-body">
+            <h4 class="card-title">Prediction Result Summary</h4>
+            <div class="row align-items-center">
+              <div class="col-md-4 text-center">
+                <div style="font-size:48px;font-weight:700;color:#1f7a8c" id="predNumber">-</div>
+                <div class="text-muted">Predicted yield (tons)</div>
+              </div>
+              <div class="col-md-4 text-center">
+                <div style="font-size:20px;font-weight:600;color:#2a9d8f" id="predIncome">-</div>
+                <div class="text-muted">Estimated income (INR)</div>
+              </div>
+              <div class="col-md-4 text-center">
+                <div id="predCrop" style="font-size:18px;font-weight:600">-</div>
+                <div class="text-muted">Recommended crop</div>
+              </div>
+            </div>
+            <div class="mt-3" id="predExtras"></div>
+          </div>
+        `;
+        container.insertBefore(predCard, container.firstChild.nextSibling);
+        const pred = parseFloat(urlParams.get('prediction')) || null;
+        const price = parseFloat(urlParams.get('price_per_tonne')) || null;
+        const crops = urlParams.get('crop_type') || '';
+        document.getElementById('predNumber').textContent = pred? fmt(pred) : '-';
+        document.getElementById('predCrop').textContent = crops || '-';
+        if (pred && price) {
+          const no_of_crops = parseInt(urlParams.get('no_of_crops')) || 1;
+          const income = pred * price * no_of_crops;
+          document.getElementById('predIncome').textContent = '₹ ' + fmt(income.toFixed(2));
+        } else {
+          document.getElementById('predIncome').textContent = '-';
+        }
+
+        const extras = document.getElementById('predExtras');
+        if (urlParams.has('nutrient_percentages')) {
+          try{
+            const np = JSON.parse(decodeURIComponent(urlParams.get('nutrient_percentages')));
+            const keys = ['N','P2O5','K2O'];
+            let html = '<div class="row mt-3">';
+            keys.forEach(k=>{
+              const obj = np[k] || {};
+              const present = obj.present_pct || 0;
+              const apply = obj.apply_pct || 0;
+              html += `
+                <div class="col-md-4 mb-2">
+                  <div style="font-weight:700">${k}</div>
+                  <div class="progress" style="height:18px">
+                    <div class="progress-bar bg-success" role="progressbar" style="width:${present}%">Present ${present}%</div>
+                    <div class="progress-bar bg-warning" role="progressbar" style="width:${apply}%">Apply ${apply}%</div>
+                  </div>
+                  <div class="small text-muted mt-1">Apply ~${obj.apply_kg || 0} kg total</div>
+                </div>
+              `;
+            });
+            html += '</div>';
+            extras.innerHTML = html;
+          }catch(e){ extras.innerHTML = '<div class="text-danger">Unable to parse nutrient details</div>' }
+        }
+        if (urlParams.has('suitable_crops')){
+          try{
+            const sc = JSON.parse(decodeURIComponent(urlParams.get('suitable_crops')));
+            if (Array.isArray(sc) && sc.length){
+              let shtml = '<div class="mt-3"><strong>Top suitable crops</strong><div class="list-group mt-2">';
+              sc.forEach(it=>{ shtml += `<div class="list-group-item d-flex justify-content-between align-items-center"><div>${it.crop}</div><span class="badge bg-primary rounded-pill">${it.score_pct}%</span></div>` });
+              shtml += '</div></div>';
+              extras.insertAdjacentHTML('beforeend', shtml);
+            }
+          }catch(e){}
+        }
+      })();
+
+      // Render Plotly charts when DOM is ready
+      // attach Edit inputs button behavior (use existing URL params to prefill form)
+      (function(){
+        const editBtn = () => document.getElementById('editInputsBtn');
+        const urlParamsTop = new URLSearchParams(window.location.search);
+        const keys = ['soil_ph','temperature','nitrogen','phosphorus','potassium','no_of_crops','soil_type','rainfall_mm','price_per_tonne','crop_type','no_of_tons','district'];
+        const btn = editBtn();
+        if (btn){
+          btn.addEventListener('click', ()=>{
+            const params = new URLSearchParams();
+            keys.forEach(k=>{ if (urlParamsTop.has(k)) params.set(k, urlParamsTop.get(k)); });
+            // navigate to index with params to allow editing
+            const url = '/index/' + (params.toString() ? ('?'+params.toString()) : '');
+            window.location.href = url;
+          });
+        }
+      })();
+
+      document.addEventListener('DOMContentLoaded', ()=>{
+        {% if has_data %}
+        const labels = {{ labels|safe }};
+        const yields = {{ yields|safe }};
+        const scatterN = {{ scatter_n|safe }};
+        const scatterP = {{ scatter_p|safe }};
+        const scatterK = {{ scatter_k|safe }};
+        const soilLabels = {{ soil_labels|safe }};
+        const soilValues = {{ soil_values|safe }};
+
+        // Line: Yield over samples — improved for clarity
+        function movingAverage(arr, windowSize){
+          if (!arr || !arr.length) return [];
+          const out = [];
+          for (let i=0;i<arr.length;i++){
+            const start = Math.max(0, i - windowSize + 1);
+            const slice = arr.slice(start, i+1).filter(v=>v!==null && v!==undefined);
+            const sum = slice.reduce((s,v)=>s + (Number(v)||0), 0);
+            out.push(slice.length ? (sum / slice.length) : null);
+          }
+          return out;
+        }
+        const rawTrace = { x: labels, y: yields, type: 'scatter', mode: 'lines+markers', name: 'Yield (tons)', marker:{size:6,color:'#1f77b4'}, line:{shape:'spline', color:'#1f77b4'} };
+        const ma = movingAverage(yields, 5);
+        const maTrace = { x: labels, y: ma, mode:'lines', name:'5-sample moving avg', line:{color:'#ff7f0e', width:3, dash:'dash'} };
+        const lineLayout = { margin:{t:28}, xaxis:{title:'Sample', automargin:true, tickangle:-45}, yaxis:{title:'Yield (tons)'}, hovermode:'closest', legend:{orientation:'h', x:0.1, y:1.05} };
+        Plotly.newPlot('lineChart', [rawTrace, maTrace], lineLayout, {responsive:true});
+        // helpful hint for users
+        (function(){
+          const c = document.querySelector('#lineChart').closest('.card-body');
+          if (c && !c.querySelector('.chart-hint')){
+            const hint = document.createElement('div');
+            hint.className = 'small text-muted mt-2 chart-hint';
+            hint.textContent = 'Hover points for exact yield values. Orange dashed line shows a 5-sample moving average to highlight the trend.';
+            c.appendChild(hint);
+          }
+        })();
+
+        // Bar: soil averages or fallback to sample yields
+        if (soilLabels && soilLabels.length){
+          Plotly.newPlot('barChart', [{ x: soilLabels, y: soilValues, type:'bar', marker:{color: soilLabels.map((_,i)=>`hsl(${(i*60)%360} 70% 50%)`)} }], {margin:{t:20}, yaxis:{title:'Avg Yield'}} , {responsive:true});
+        } else {
+          Plotly.newPlot('barChart', [{ x: labels, y: yields, type:'bar', marker:{color: labels.map((_,i)=>`hsl(${(i*30)%360} 65% 55%)`)} }], {margin:{t:20}, yaxis:{title:'Yield'}} , {responsive:true});
+        }
+
+        // Scatter: nutrients vs yield — convert traces
+        const toXY = arr => ({ x: arr.map(p=>p.x), y: arr.map(p=>p.y) });
+        const nxy = toXY(scatterN || []);
+        const pxy = toXY(scatterP || []);
+        const kxy = toXY(scatterK || []);
+        const traces = [];
+        if (nxy.x && nxy.x.length) traces.push({ x:nxy.x, y:nxy.y, mode:'markers', type:'scatter', name:'Nitrogen', marker:{color:'#ff6361', size:8} });
+        if (pxy.x && pxy.x.length) traces.push({ x:pxy.x, y:pxy.y, mode:'markers', type:'scatter', name:'Phosphorus', marker:{color:'#1f77b4', size:8} });
+        if (kxy.x && kxy.x.length) traces.push({ x:kxy.x, y:kxy.y, mode:'markers', type:'scatter', name:'Potassium', marker:{color:'#ffbf69', size:8} });
+        Plotly.newPlot('scatterChart', traces, {margin:{t:20}, xaxis:{title:'Nutrient value'}, yaxis:{title:'Yield'}}, {responsive:true});
+
+        // Additional suggested charts when combined data present
+        // Histogram removed per user request
+
+        // Pie: show soil share / avg values
+        if (soilLabels && soilLabels.length){
+          Plotly.newPlot('pieChart', [{ labels: soilLabels, values: soilValues, type:'pie' }], {margin:{t:20}}, {responsive:true});
+        }
+
+        // Income by soil (requires price_per_tonne URL param or template variable)
+        (function(){
+          const urlP = new URLSearchParams(window.location.search);
+          const price = parseFloat(urlP.get('price_per_tonne')) || null;
+          if (price && soilLabels && soilValues){
+            const incomes = soilValues.map(v => v * price);
+            Plotly.newPlot('incomeChart', [{ x: soilLabels, y: incomes, type:'bar', marker:{color: soilLabels.map((_,i)=>`hsl(${(i*50)%360} 60% 50%)`)} }], {margin:{t:20}, yaxis:{title:'Income (INR)'}}, {responsive:true});
+          }
+        })();
+
+        // Top suitable crops (if prediction provided via URL)
+        (function(){
+          const urlP = new URLSearchParams(window.location.search);
+          if (urlP.has('suitable_crops')){
+            try{
+              const sc = JSON.parse(decodeURIComponent(urlP.get('suitable_crops')));
+              if (Array.isArray(sc) && sc.length){
+                const labels = sc.map(s=>s.crop);
+                const vals = sc.map(s=>s.score_pct);
+                Plotly.newPlot('topCropsChart', [{ x: labels, y: vals, type:'bar', marker:{color:labels.map((_,i)=>`hsl(${(i*70)%360} 65% 55%)`)} }], {margin:{t:20}, yaxis:{title:'Suitability (%)'}}, {responsive:true});
+              }
+            }catch(e){}
+          }
+        })();
+
+        // Nutrients per crop (uses apply_kg from nutrient_percentages divided by no_of_crops)
+        (function(){
+          const urlP = new URLSearchParams(window.location.search);
+          if (urlP.has('nutrient_percentages')){
+            try{
+              const np = JSON.parse(decodeURIComponent(urlP.get('nutrient_percentages')));
+              const numCrops = parseFloat(urlP.get('no_of_crops')) || 1;
+              const keys = ['N','P2O5','K2O'];
+              const applyKg = keys.map(k=> (np[k] && np[k].apply_kg) ? (np[k].apply_kg / numCrops) : 0 );
+              Plotly.newPlot('nutrientPerCropChart', [{ x: keys, y: applyKg, type:'bar', marker:{color:['#ff6361','#1f77b4','#ffbf69']} }], {margin:{t:20}, yaxis:{title:'Kg per crop'}}, {responsive:true});
+            }catch(e){}
+          }
+        })();
+
+        // Radar and boxplot removed per user request
+        {% endif %}
+      });
+
+    // Fallback rendering when combined CSV data not available but prediction params exist
+    document.addEventListener('DOMContentLoaded', ()=>{
+      const urlParams = new URLSearchParams(window.location.search);
+      const hasData = {{ has_data|yesno:"true,false" }};
+      if (hasData) return;
+
+      // If price and prediction present: show income for predicted yield
+      if (urlParams.has('prediction') && urlParams.has('price_per_tonne')){
+        const pred = parseFloat(urlParams.get('prediction')) || 0;
+        const price = parseFloat(urlParams.get('price_per_tonne')) || 0;
+        const income = pred * price;
+        Plotly.newPlot('incomeChart', [{ x: ['Predicted'], y: [income], type:'bar', marker:{color:['#2a9d8f']} }], {margin:{t:20}, yaxis:{title:'Income (INR)'}}, {responsive:true});
+      }
+
+      if (urlParams.has('suitable_crops')){
+        try{
+          const sc = JSON.parse(decodeURIComponent(urlParams.get('suitable_crops')));
+          if (Array.isArray(sc) && sc.length){
+            const labels = sc.map(s=>s.crop);
+            const vals = sc.map(s=>s.score_pct);
+            Plotly.newPlot('pieChart', [{ labels: labels, values: vals, type:'pie' }], {margin:{t:20}}, {responsive:true});
+            // also show topCropsChart in fallback
+            Plotly.newPlot('topCropsChart', [{ x: labels, y: vals, type:'bar', marker:{color:labels.map((_,i)=>`hsl(${(i*70)%360} 65% 55%)`)} }], {margin:{t:20}, yaxis:{title:'Suitability (%)'}}, {responsive:true});
+          }
+        }catch(e){}
+      }
+
+      // radar removed in fallback per user request
+    });
+    </script>
+  </body>
+</html>
